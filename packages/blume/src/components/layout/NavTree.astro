@@ -170,9 +170,16 @@ const initialId =
   ) : (
     <ul class="m-0 list-none space-y-px p-0">
       {items.map((item, index) => {
+        // A flat group's indented children sit above a loose page that follows
+        // it; give that page the same breathing room a new section header gets
+        // so it reads as its own level rather than the group's trailing row.
+        const previous = items[index - 1];
+        const afterFlatGroup =
+          previous?.kind === "group" && (previous.display ?? "flat") === "flat";
+
         if (item.kind === "page") {
           return (
-            <li>
+            <li class={afterFlatGroup ? "mt-6" : undefined}>
               <a
                 aria-current={item.route === currentRoute ? "page" : undefined}
                 class="block rounded-[0.65rem] px-2.5 py-1.5 text-muted-foreground text-sm transition-colors hover:bg-muted hover:text-foreground aria-[current=page]:bg-muted aria-[current=page]:font-medium aria-[current=page]:text-foreground"
@@ -199,10 +206,15 @@ const initialId =
 
         const display = item.display ?? "flat";
         const id = `${idPrefix}.${index}`;
-        // Flat groups are section headers and want breathing room; collapsible
-        // `group`/`page` rows are single rows and should stack tightly.
+        // Flat groups are section headers and want breathing room (before and
+        // after); collapsible `group`/`page` rows are single rows and should
+        // stack tightly.
         const spacing =
-          index === 0 ? "mt-0" : display === "flat" ? "mt-6" : "mt-0.5";
+          index === 0
+            ? "mt-0"
+            : display === "flat" || afterFlatGroup
+              ? "mt-6"
+              : "mt-0.5";
 
         // `page`: a single row that drills into this group's panel.
         if (display === "page") {
@@ -300,7 +312,10 @@ const initialId =
           );
         }
 
-        // `flat` (default): a non-collapsible header with its items beneath.
+        // `flat` (default): a non-collapsible header with its items beneath,
+        // indented behind the same rule an open `group` uses. The indent is
+        // what lets a loose page sort after the section without reading as
+        // its last child, so the sidebar can keep authored order.
         return (
           <li class={spacing}>
             <p class="mb-2 flex items-center gap-1.5 px-2.5 font-medium text-foreground text-sm">
@@ -338,7 +353,7 @@ const initialId =
                 </>
               )}
             </p>
-            <div class="space-y-0.5">
+            <div class="space-y-0.5 border-border border-l pl-3">
               <Self
                 currentRoute={currentRoute}
                 depth={depth + 1}

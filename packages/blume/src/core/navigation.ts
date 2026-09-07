@@ -36,7 +36,7 @@ export const isUnderPath = (route: string, base: string): boolean =>
  * `/en`, `/docs`); in an archived version tree the root is versionized
  * (`/v1.0`, `/docs/v1.0`) while tab paths stay in current-docs space, so the
  * root tab is any tab the whole root sits under. The one definition shared by
- * sidebar scoping, tab-section hoisting, and the header's current-tab state —
+ * sidebar scoping and the header's current-tab state —
  * consumers that disagree on which tab is the root tab prune an archived
  * sidebar or highlight the wrong tab over it.
  */
@@ -441,54 +441,6 @@ const sortNodes = (nodes: MutableNode[], diagnostics: Diagnostic[]): void => {
   }
 };
 
-/**
- * Hoist loose pages above groups so they read as their own level's entries
- * rather than a preceding group's trailing children (relative order otherwise
- * preserved). The root level always hoists, in every display mode. A deeper
- * level hoists only when a sibling group renders flat — a flat group is a
- * plain section header, so a loose page sorted after it would visually read
- * as its last child — while `group`/`page` groups are self-delimiting
- * disclosure/drill-in rows, so authored interleaving is kept. Each group's
- * render mode is its own resolved `display` falling back to the global mode,
- * mirroring `toNavNode`.
- */
-const hoistPages = (
-  nodes: MutableNode[],
-  display: SidebarDisplay,
-  hoist: boolean
-): void => {
-  const groups = nodes.filter((node) => node.kind === "group");
-  if (hoist || groups.some((group) => (group.display ?? display) === "flat")) {
-    const pages = nodes.filter((node) => node.kind === "page");
-    nodes.splice(0, nodes.length, ...pages, ...groups);
-  }
-  for (const group of groups) {
-    hoistPages(group.children, display, false);
-  }
-};
-
-/**
- * With tabs configured, the sidebar shown under a tab is that tab-section
- * group's *children*, not the tree root — so hoisting only the root leaves a
- * tab section's loose pages interleaved with its groups. Hoist the top level of
- * every group that owns a tab (matched on its URL path), mirroring the root.
- */
-const hoistTabSections = (
-  nodes: MutableNode[],
-  tabPaths: Set<string>,
-  display: SidebarDisplay
-): void => {
-  for (const node of nodes) {
-    if (node.kind !== "group") {
-      continue;
-    }
-    if (node.routePath !== undefined && tabPaths.has(node.routePath)) {
-      hoistPages(node.children, display, true);
-    }
-    hoistTabSections(node.children, tabPaths, display);
-  }
-};
-
 const toNavNode = (node: MutableNode, display: SidebarDisplay): NavNode => {
   if (node.kind === "page") {
     return {
@@ -521,7 +473,6 @@ const buildFileSystemSidebar = (
   metaPrefix: string,
   sharedMetaPrefix: string,
   display: SidebarDisplay,
-  tabPaths: Set<string>,
   diagnostics: Diagnostic[] = []
 ): NavNode[] => {
   const root = createGroup("", "", "", 0);
@@ -614,8 +565,6 @@ const buildFileSystemSidebar = (
     indexDisplay
   );
   sortNodes(root.children, diagnostics);
-  hoistPages(root.children, display, true);
-  hoistTabSections(root.children, tabPaths, display);
   return root.children.map((child) => toNavNode(child, display));
 };
 
@@ -929,15 +878,14 @@ export const buildNavigation = (
   }
 
   // A tab pointing at the tree root spans the whole sidebar rather than one
-  // section, so it must not feed tab-section hoisting. `tabs` carries final
-  // paths (localized, then based), so the root is compared in the same space —
-  // a root-level `(group)` folder's routePath is exactly the based/localized
-  // prefix (`/docs`, `/fr`) and a bare `"/"` check would miss the match (or,
-  // under a base, falsely scope a group named like the prefix). Carried on the
-  // returned navigation so render-time scoping compares in the same space too.
-  // In a version snapshot the root arrives versionized (`/v1.0`) while tab
-  // paths stay in current-docs space, so root-tab checks use `isRootTab`
-  // containment, not equality.
+  // section. `tabs` carries final paths (localized, then based), so the root is
+  // compared in the same space — a root-level `(group)` folder's routePath is
+  // exactly the based/localized prefix (`/docs`, `/fr`) and a bare `"/"` check
+  // would miss the match (or, under a base, falsely scope a group named like
+  // the prefix). Carried on the returned navigation so render-time scoping
+  // compares in the same space. In a version snapshot the root arrives
+  // versionized (`/v1.0`) while tab paths stay in current-docs space, so
+  // root-tab checks use `isRootTab` containment, not equality.
   const rootTabPath = withBasePath(basePath, options.localizedRoot ?? "/");
 
   // Emitted here, before the sidebar-mode branch: an explicit config sidebar
@@ -973,9 +921,6 @@ export const buildNavigation = (
     metaPrefix,
     sharedMetaPrefix,
     display,
-    new Set(
-      tabs.flatMap((tab) => (isRootTab(tab, rootTabPath) ? [] : [tab.path]))
-    ),
     diagnostics
   );
   return {
