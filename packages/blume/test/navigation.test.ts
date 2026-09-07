@@ -142,7 +142,7 @@ describe("buildNavigation — filesystem sidebar", () => {
     expect(labels(group.children)).toStrictEqual(["Privacy"]);
   });
 
-  it("hoists loose pages above groups in flat display", () => {
+  it("keeps loose pages in sorted order beside groups in flat display", () => {
     const nav = buildNavigation(
       [
         page("provider/biome.md", "/provider/biome", "Biome"),
@@ -151,12 +151,27 @@ describe("buildNavigation — filesystem sidebar", () => {
       ],
       { folderMeta: empty }
     );
-    // Alphabetically "Provider" sorts before "Rules"/"Setup", but a loose page
-    // after a flat group header would read as that group's child.
-    expect(labels(nav.sidebar)).toStrictEqual(["Rules", "Setup", "Provider"]);
+    // Alphabetical order, groups included: the flat section header indents
+    // its children, so a page after it reads as its own row, not a child.
+    expect(labels(nav.sidebar)).toStrictEqual(["Provider", "Rules", "Setup"]);
   });
 
-  it("hoists pages recursively inside nested flat groups", () => {
+  it("honors a numeric prefix that places a loose page after a group", () => {
+    const nav = buildNavigation(
+      [
+        page("01-intro.md", "/intro", "Intro"),
+        page("02-guide/start.md", "/guide/start", "Start"),
+        page("03-faq.md", "/faq", "FAQ"),
+        page("04-api/endpoints.md", "/api/endpoints", "Endpoints"),
+      ],
+      { folderMeta: empty }
+    );
+    // The authored order interleaves pages and groups; nothing hoists FAQ
+    // above Guide.
+    expect(labels(nav.sidebar)).toStrictEqual(["Intro", "Guide", "FAQ", "Api"]);
+  });
+
+  it("keeps sorted order inside nested flat groups", () => {
     const nav = buildNavigation(
       [
         page("guide/advanced/deep.md", "/guide/advanced/deep", "Deep"),
@@ -165,10 +180,10 @@ describe("buildNavigation — filesystem sidebar", () => {
       { folderMeta: empty }
     );
     const guide = asGroup(nav.sidebar[0]);
-    expect(labels(guide.children)).toStrictEqual(["Usage", "Advanced"]);
+    expect(labels(guide.children)).toStrictEqual(["Advanced", "Usage"]);
   });
 
-  it("hoists root pages above groups but not recursively when display is not flat", () => {
+  it("keeps sorted order at every level when display is not flat", () => {
     const nav = buildNavigation(
       [
         page("provider/biome.md", "/provider/biome", "Biome"),
@@ -178,18 +193,16 @@ describe("buildNavigation — filesystem sidebar", () => {
       ],
       { display: "group", folderMeta: empty }
     );
-    // Root-level loose pages hoist above groups in every display mode.
-    expect(labels(nav.sidebar)).toStrictEqual(["Rules", "Guide", "Provider"]);
-    expect(asGroup(nav.sidebar[1]).display).toBe("group");
-    // But nested pages keep file order — collapsible groups are unambiguous rows.
-    const guide = asGroup(nav.sidebar[1]);
+    expect(labels(nav.sidebar)).toStrictEqual(["Guide", "Provider", "Rules"]);
+    expect(asGroup(nav.sidebar[0]).display).toBe("group");
+    const guide = asGroup(nav.sidebar[0]);
     expect(labels(guide.children)).toStrictEqual(["Advanced", "Usage"]);
   });
 
-  it("hoists loose pages above groups inside a tab-owned section", () => {
+  it("keeps a tab-owned section's pages in sorted order beside its groups", () => {
     // A prefixed content source (`prefix: "docs"`) nests every page under a
-    // `/docs` group that a tab surfaces as the sidebar. Hoisting only the tree
-    // root would leave that section's loose pages interleaved with its groups.
+    // `/docs` group that a tab surfaces as the sidebar. The section orders
+    // exactly like the root would: index first, then sorted siblings.
     const nav = buildNavigation(
       [
         page("docs/index.mdx", "/docs", "Overview"),
@@ -205,21 +218,19 @@ describe("buildNavigation — filesystem sidebar", () => {
     );
     const section = asGroup(nav.sidebar[0]);
     expect(section.path).toBe("/docs");
-    // Loose pages come first (index still leads), then the group.
     expect(labels(section.children)).toStrictEqual([
       "Overview",
+      "Adapters",
       "FAQ",
       "Usage",
-      "Adapters",
     ]);
   });
 
-  it("excludes the root tab from tab-section scoping under a basePath", () => {
-    // A `path: "/"` tab spans the whole tree. Tab paths are rebased before
-    // tab-section matching, so under `basePath: "/docs"` the root tab becomes
-    // `/docs` — exactly a root-level `(group)` folder's routePath. It must
-    // still be recognized as the root and not hoist that group's pages above
-    // its subgroups (non-flat displays keep file order inside groups).
+  it("orders a root-level (group) folder the same with and without a basePath", () => {
+    // A `path: "/"` tab spans the whole tree. Under `basePath: "/docs"` the
+    // rebased root tab becomes `/docs` — exactly a root-level `(group)`
+    // folder's routePath — so the based sidebar must still order exactly like
+    // the base-less one, and the root must be carried in based path space.
     const pages = [
       page("(intro)/alpha/one.md", "/docs/alpha/one", "One"),
       page("(intro)/zeta.md", "/docs/zeta", "Zeta"),
@@ -430,7 +441,7 @@ describe("buildNavigation — per-group display", () => {
     expect(labels(guide.children)).toStrictEqual(["Setup"]);
   });
 
-  it("hoists loose pages above a sibling group overridden to flat", () => {
+  it("keeps sorted order beside a sibling group overridden to flat", () => {
     const nav = buildNavigation(
       [
         page("guide/advanced/deep.md", "/guide/advanced/deep", "Deep"),
@@ -443,15 +454,15 @@ describe("buildNavigation — per-group display", () => {
         ]),
       }
     );
-    // "Advanced" renders as a plain flat section header inside the
-    // collapsible "Guide" group, so a loose page sorted after it would
-    // visually read as its last child — hoist exactly like a flat sidebar.
+    // "Advanced" renders as a flat section header inside the collapsible
+    // "Guide" group. Its children indent behind a rule, so the loose page
+    // after it keeps its sorted position without reading as its last child.
     const guide = asGroup(nav.sidebar[0]);
-    expect(asGroup(guide.children.at(-1)).display).toBe("flat");
-    expect(labels(guide.children)).toStrictEqual(["Usage", "Advanced"]);
+    expect(asGroup(guide.children[0]).display).toBe("flat");
+    expect(labels(guide.children)).toStrictEqual(["Advanced", "Usage"]);
   });
 
-  it("keeps authored interleaving when no sibling group renders flat", () => {
+  it("keeps authored interleaving inside a drill-in group", () => {
     const nav = buildNavigation(
       [
         page("guide/alpha/x.md", "/guide/alpha/x", "X"),
@@ -466,10 +477,9 @@ describe("buildNavigation — per-group display", () => {
     );
     const guide = asGroup(nav.sidebar[0]);
     expect(guide.display).toBe("page");
-    // Inside the drill-in panel the collapsible "Alpha" row is
-    // self-delimiting, so the loose page keeps its sorted position after it,
-    // exactly as a globally page/group sidebar would order the same tree —
-    // even though the global mode here is flat.
+    // Inside the drill-in panel the collapsible "Alpha" row keeps its sorted
+    // position ahead of the loose page, exactly as a globally page/group
+    // sidebar would order the same tree.
     expect(labels(guide.children)).toStrictEqual(["Alpha", "Zeta"]);
   });
 
